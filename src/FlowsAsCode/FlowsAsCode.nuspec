@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2012/06/nuspec.xsd">
+  <metadata>
+    <id>TCProgramIntegration.FlowsAsCode</id>
+    <version>$version$</version>
+    <title>Flows as Code</title>
+    <authors>Flows as Code contributors</authors>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <license type="expression">MIT</license>
+    <readme>README.md</readme>
+    <projectUrl>https://github.com/TC-Program-Integration/FlowsAsCode</projectUrl>
+    <repository type="git" url="https://github.com/TC-Program-Integration/FlowsAsCode.git" />
+    <description>Edit Power Automate cloud flows of Dataverse solutions as local JSON files, diff changes, manage connection references and solution membership, and push safely to dev/test.</description>
+    <tags>XrmToolBox Plugin Dataverse PowerAutomate CloudFlows FlowsAsCode</tags>
+    <dependencies>
+      <dependency id="XrmToolBox" version="1.2025.10.74" />
+    </dependencies>
+  </metadata>
+  <files>
+    <file src="bin\$configuration$\net48\FlowsAsCode.dll" target="lib\net48\Plugins" />
+    <file src="..\..\README.md" target="README.md" />
+    <file src="..\..\LICENSE" target="LICENSE" />
+  </files>
+</package>
