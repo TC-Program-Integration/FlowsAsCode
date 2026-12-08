@@ -3,6 +3,8 @@
 An XrmToolBox plugin to edit the Power Automate cloud flows of your Dataverse solutions as JSON
 files in your repo, and push them back without exporting and importing a solution. Version 1.10.1 (plus CLI workflow on `main`).
 
+**Documentation**: [Flows as Code documentation](https://tc-program-integration.github.io/docs/tools/plugins/flows-as-code/)
+
 ## What it does
 - **Load flows** of a solution (or of the whole organization) through your XrmToolBox connection.
 - **Link to an existing file**: use a flow file you already have in the repo (a `flow.json`, for example). **Save to folder** also finds such files and offers to link them.
