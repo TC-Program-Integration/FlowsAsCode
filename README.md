@@ -1,7 +1,7 @@
 # Flows as Code
 
 An XrmToolBox plugin to edit the Power Automate cloud flows of your Dataverse solutions as JSON
-files in your repo, and push them back without exporting and importing a solution. Version 1.10.1 (plus CLI workflow on `main`).
+files in your repo, and push them back without exporting and importing a solution. Version 1.10.2.
 
 **Documentation**: [Flows as Code documentation](https://tc-program-integration.github.io/docs/tools/plugins/flows-as-code/)
 
@@ -54,7 +54,8 @@ A cloud flow can belong to several unmanaged solutions. Belonging only says whic
 
 ## What's new
 
-### On `main` (CLI workflow)
+### 1.10.2
+- **Plugin metadata**: set plugin author to Mohammed Elhasnaoui.
 - **CLI workflow (`xtb run flows-as-code`)**: added 7 CLI commands (`validate`, `list`, `diff`, `pull`, `push`, `turn-on`, `turn-off`), an interactive CLI session, `--json` output, and fail-closed safety guards (requires the `TC-Program-Integration/XrmToolBox` fork CLI host); CLI settings save failures now surface as warnings rather than failing silently; added SDK checks project `tools/checks/FlowChecks.csproj`.
 
 ### 1.10.1

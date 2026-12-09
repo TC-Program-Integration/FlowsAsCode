@@ -10,8 +10,9 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
-    <Version>1.10.1</Version>
-    <Company>Flows as Code contributors</Company>
+    <Version>1.10.2</Version>
+    <Company>Mohammed Elhasnaoui</Company>
+    <Authors>Mohammed Elhasnaoui</Authors>
     <Product>Flows as Code</Product>
     <Description>Edit Power Automate cloud flows of Dataverse solutions as JSON files and push them back.</Description>
     <ImplicitUsings>disable</ImplicitUsings>

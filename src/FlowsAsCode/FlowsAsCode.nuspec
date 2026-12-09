@@ -4,7 +4,7 @@
     <id>TCProgramIntegration.FlowsAsCode</id>
     <version>$version$</version>
     <title>Flows as Code</title>
-    <authors>Flows as Code contributors</authors>
+    <authors>Mohammed Elhasnaoui</authors>
     <requireLicenseAcceptance>false</requireLicenseAcceptance>
     <license type="expression">MIT</license>
     <readme>README.md</readme>
