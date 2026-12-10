@@ -10,7 +10,7 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
-    <Version>1.10.2</Version>
+    <Version>1.10.3</Version>
     <Company>Mohammed Elhasnaoui</Company>
     <Authors>Mohammed Elhasnaoui</Authors>
     <Product>Flows as Code</Product>

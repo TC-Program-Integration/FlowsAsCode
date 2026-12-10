@@ -1,7 +1,7 @@
 # Flows as Code
 
 An XrmToolBox plugin to edit the Power Automate cloud flows of your Dataverse solutions as JSON
-files in your repo, and push them back without exporting and importing a solution. Version 1.10.2.
+files in your repo, and push them back without exporting and importing a solution. Version 1.10.3.
 
 **Documentation**: [Flows as Code documentation](https://tc-program-integration.github.io/docs/tools/plugins/flows-as-code/)
 
@@ -53,6 +53,9 @@ A cloud flow can belong to several unmanaged solutions. Belonging only says whic
 - Moving a flow is adding it to the new solution, then removing it from the old one.
 
 ## What's new
+
+### 1.10.3
+- **NuGet.org & Tool Library packaging**: embedded 80×80 plugin icon (`assets/icon.png`), added Tool Library `.nuspec` metadata (`owners`, `iconUrl`, `summary`, `releaseNotes`, `copyright`), and enabled automated NuGet.org Trusted Publishing.
 
 ### 1.10.2
 - **Plugin metadata**: set plugin author to Mohammed Elhasnaoui.
