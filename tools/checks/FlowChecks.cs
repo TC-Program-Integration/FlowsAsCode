@@ -169,6 +169,52 @@ internal static class FlowChecks
                 ["ismanaged"] = false
             });
 
+            using (var control = new FlowsControl())
+            {
+                var other = Guid.NewGuid();
+                fake.Workflows.Add(new Entity("workflow", other)
+                {
+                    ["workflowid"] = other, ["name"] = "Second", ["clientdata"] = SampleFlow(),
+                    ["statecode"] = new OptionSetValue(0), ["ismanaged"] = false
+                });
+                control.CreateControl();
+                control.LoadForTests(fake, null);
+                const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+                var list = (ListView)typeof(FlowsControl).GetField("lv", flags).GetValue(control);
+                var search = (ToolStripTextBox)typeof(FlowsControl).GetField("txtSearch", flags).GetValue(control);
+                _ = list.Handle;
+                list.Items.Cast<ListViewItem>().Single(i => ((CloudFlow)i.Tag).Id == other).Checked = true;
+                search.Text = "missing";
+                search.Text = "Sync";
+                var wait = System.Diagnostics.Stopwatch.StartNew();
+                while (wait.ElapsedMilliseconds < 1500 && list.Items.Count != 1)
+                {
+                    Application.DoEvents();
+                    Thread.Sleep(5);
+                }
+                Check(list.Items.Count == 1 && list.Items[0].Text == "Order Sync", "latest search wins");
+                var bulk = (List<CloudFlow>)typeof(FlowsControl).GetMethod("GetTickedOrAll", flags).Invoke(control, null);
+                Check(bulk.Count == 1 && bulk[0].Id == other, "hidden check prevents save-all fallback");
+                search.Text = string.Empty;
+                Check(list.Items.Count == 2 && list.CheckedItems.Count == 1, "clear restores checked row immediately");
+                for (var i = 0; i < 2000; i++)
+                {
+                    var id = Guid.NewGuid();
+                    fake.Workflows.Add(new Entity("workflow", id)
+                    {
+                        ["workflowid"] = id, ["name"] = "Test " + i, ["clientdata"] = SampleFlow(),
+                        ["statecode"] = new OptionSetValue(0), ["ismanaged"] = false
+                    });
+                }
+                control.LoadForTests(fake, null);
+                Check(list.VirtualMode && list.Items.Count == 2002, "large flow list uses virtual rows");
+                control.SortBy(0);
+                Check(list.Items[2000].Text == "Second" && list.Items[2000].Checked, "check follows flow through virtual sort");
+                fake.Workflows.RemoveRange(1, fake.Workflows.Count - 1);
+                control.LoadForTests(fake, null);
+                Check(!list.VirtualMode && list.Items.Count == 1 && !list.Items[0].Checked, "small reload prunes obsolete checks");
+            }
+
             var detail = new ConnectionDetail(true)
             {
                 ConnectionName = "   ",

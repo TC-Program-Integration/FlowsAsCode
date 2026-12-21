@@ -15,7 +15,7 @@
     <repository type="git" url="https://github.com/TC-Program-Integration/FlowsAsCode.git" />
     <summary>Edit, diff, pull, push, create, and monitor Power Automate cloud flows of Dataverse solutions from local JSON files.</summary>
     <description>Edit Power Automate cloud flows of Dataverse solutions as local JSON files, diff changes, manage connection references and solution membership, and push safely to dev/test.</description>
-    <releaseNotes>v1.10.3: Packaged for NuGet.org and XrmToolBox Tool Library with embedded icon and metadata; includes GUI + xtb CLI workflow. See https://github.com/TC-Program-Integration/FlowsAsCode/releases</releaseNotes>
+    <releaseNotes>v1.10.4 Speed up navigation and large flow lists. Checked flows stay checked through search and sorting, and the review summary shows hidden checks.</releaseNotes>
     <copyright>Copyright (c) 2026 Flows as Code contributors</copyright>
     <tags>XrmToolBox Plugin Dataverse PowerAutomate CloudFlows FlowsAsCode</tags>
     <dependencies>

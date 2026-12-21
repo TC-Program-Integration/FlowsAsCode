@@ -53,6 +53,7 @@ namespace FlowsAsCode
         // Step 2 controls
         private Centered pageReview;
         private WrapLabel reviewHeadline;
+        private string reviewSummary = string.Empty;
         private WrapLabel reviewSubline;
         private StatTile tileChanged;
         private StatTile tileInvalid;
@@ -516,19 +517,7 @@ namespace FlowsAsCode
         private void GoTo(int nextStep)
         {
             step = Math.Max(StepLoad, Math.Min(StepPush, nextStep));
-            for (var i = 0; i < pages.Length; i++)
-            {
-                if (pages[i] != null)
-                {
-                    pages[i].Visible = i == step;
-                }
-            }
-
-            RefreshCurrentPage();
-            if (pages[step] is PageHost host)
-            {
-                host.Fit();
-            }
+            XrmTools.UI.RenderUpdates.Transition(pagesHost, pages, step, RefreshCurrentPage);
 
             ArrangeDocking();
         }
@@ -567,6 +556,8 @@ namespace FlowsAsCode
             stepper.Set(step, new[] { true, max >= StepFolder, max >= StepReview, max >= StepPush });
         }
 
+        private string recentKey;
+
         private void RefreshLoadPage()
         {
             if (chkReopenLast != null)
@@ -578,8 +569,15 @@ namespace FlowsAsCode
                 ? $"Loaded: {flows.Count} flow(s) from {(loadedSolution != null ? loadedSolution.Name : "the organization")}."
                 : statusText;
 
-            recentCard.Controls.Clear();
             var recent = ConnectionDetail == null ? new List<RecentSolution>() : settings.GetRecentSolutions(ConnectionDetail.WebApplicationUrl);
+            var key = string.Join("\n", recent.Take(5).Select(r => $"{r.Url}|{r.Id}|{r.Name}|{r.UniqueName}"));
+            if (recentKey == key)
+            {
+                pageLoad.Fit();
+                return;
+            }
+            recentKey = key;
+            XrmTools.UI.RenderUpdates.ClearOwned(recentCard);
             if (recent.Count > 0)
             {
                 recentCard.Controls.Add(Ui.Heading("Recent solutions"));
@@ -657,19 +655,20 @@ namespace FlowsAsCode
             if (flows.Count == 0)
             {
                 reviewHeadline.Text = "No flows loaded";
-                reviewSubline.Text = statusText;
+                reviewSummary = statusText;
             }
             else if (changed + invalid == 0)
             {
                 reviewHeadline.Text = "All linked flows match the organization";
-                reviewSubline.Text = $"{(loadedSolution != null ? loadedSolution.Name : "All cloud flows")} · {links?.Folder ?? "No folder chosen"} · {watcher.WatchedFiles.Count} watched";
+                reviewSummary = $"{(loadedSolution != null ? loadedSolution.Name : "All cloud flows")} · {links?.Folder ?? "No folder chosen"} · {watcher.WatchedFiles.Count} watched";
             }
             else
             {
                 reviewHeadline.Text = $"{changed} changed flow(s)" + (invalid > 0 ? $", {invalid} with errors" : string.Empty);
-                reviewSubline.Text = $"{(loadedSolution != null ? loadedSolution.Name : "All cloud flows")} · {links?.Folder ?? "No folder chosen"} · {statusText}";
+                reviewSummary = $"{(loadedSolution != null ? loadedSolution.Name : "All cloud flows")} · {links?.Folder ?? "No folder chosen"} · {statusText}";
             }
 
+            UpdateCheckCount();
             tileChanged.Set(changed, "Changed locally", Severity.Good);
             tileInvalid.Set(invalid, "With errors", Severity.Danger);
             tileSame.Set(same, "In sync", Severity.Info);
@@ -865,8 +864,7 @@ namespace FlowsAsCode
         private void ToggleFlowBucket(FlowBucket bucket)
         {
             flowFilter = flowFilter == bucket && bucket != FlowBucket.All ? FlowBucket.All : bucket;
-            FillList();
-            RefreshReviewPage();
+            RenderFlows(false);
         }
 
         private bool MatchesFlowBucket(CloudFlow f)
@@ -945,10 +943,7 @@ namespace FlowsAsCode
 
         private void ArrangeDocking()
         {
-            foreach (var control in new Control[] { pagesHost, busyBar, notice, footer, header })
-            {
-                Controls.SetChildIndex(control, Controls.Count - 1);
-            }
+            XrmTools.UI.RenderUpdates.DockOrder(this, pagesHost, busyBar, notice, footer, header);
         }
 
         private void ShowLastPushDetailsDialog()

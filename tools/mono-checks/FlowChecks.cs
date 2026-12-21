@@ -971,12 +971,21 @@ static class FlowChecks
 
         var search = (ToolStripTextBox)typeof(FlowsControl).GetField("txtSearch", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(control);
         var list = (ListView)typeof(FlowsControl).GetField("lv", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(control);
+        var hiddenFlow = list.Items.Cast<ListViewItem>().First(i => !i.Text.ToUpperInvariant().Contains("SYNC"));
+        hiddenFlow.Checked = true;
+        var checkedId = ((CloudFlow)hiddenFlow.Tag).Id;
+        search.Text = "no results";
         search.Text = "SYNC";
-        Pump(50);
+        Pump(350);
+        var bulk = (List<CloudFlow>)typeof(FlowsControl).GetMethod("GetTickedOrAll", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(control, null);
+        Check(bulk.Count == 1 && bulk[0].Id == checkedId, "hidden checks do not fall back to saving all flows");
         Check(list.Items.Count == 1 && list.Items[0].Text == "Account sync (nightly)", "search filters the list by name");
         search.Text = string.Empty;
         Pump(50);
         Check(list.Items.Count == 4, "clearing the search shows every flow");
+
+        Check(list.CheckedItems.Count == 1, "clearing search restores checks");
+        list.CheckedItems[0].Checked = false;
 
         // Someone else changes the off flow on the organization meanwhile
         fake.Records[off]["clientdata"] = Edit(Valid, o => o["properties"]["definition"]["actions"]["Today"]["inputs"] = "theirs");

@@ -36,7 +36,7 @@ namespace FlowsAsCode
         private readonly ToolStripMenuItem miConnectionReferences;
         private readonly ToolStripMenuItem miTurnOn;
         private readonly ToolStripMenuItem miTurnOff;
-        private readonly ListView lv;
+        private readonly XrmTools.UI.ModelListView lv;
         private readonly LinkedFileWatcher watcher;
         private ToolStripMenuItem miRecent;
         private ToolStripMenuItem miReopen;
@@ -67,9 +67,10 @@ namespace FlowsAsCode
             };
 
             txtSearch = new ToolStripTextBox { AutoSize = false, Width = Look.Px(160), ToolTipText = "Search flows by name (Ctrl+F)" };
-            txtSearch.TextChanged += (s, e) => FillList();
+            var searchUpdate = new XrmTools.UI.DebouncedAction(this, () => RenderFlows(false));
+            txtSearch.TextChanged += (s, e) => searchUpdate.Schedule(txtSearch.Text.Length == 0);
 
-            lv = new ListView
+            lv = new XrmTools.UI.ModelListView
             {
                 Name = "list",
                 Dock = DockStyle.Fill,
@@ -92,12 +93,19 @@ namespace FlowsAsCode
             ListViewHelpers.EnableDoubleBuffer(lv);
             lv.ColumnClick += (s, e) => SortBy(e.Column);
             lv.DoubleClick += (s, e) => CompareFlow(SelectedFlow);
-            lv.SelectedIndexChanged += (s, e) => UpdateButtons();
+            lv.SelectedIndexChanged += (s, e) => { if (!renderingFlows) UpdateButtons(); };
+            lv.ItemChecked += (s, e) =>
+            {
+                if (renderingFlows || !(e.Item.Tag is CloudFlow flow)) return;
+                if (e.Item.Checked) checkedFlows.Add(flow.Id);
+                else checkedFlows.Remove(flow.Id);
+                UpdateCheckCount();
+            };
 
             contextMenu = new ContextMenuStrip();
             miCompare = new ToolStripMenuItem("Compare with organization", null, (s, e) => CompareFlow(SelectedFlow));
             miEditor = new ToolStripMenuItem("Open in your editor", null, (s, e) => OpenInEditor(SelectedFlow?.LocalPath));
-            miSave = new ToolStripMenuItem("Save to folder", null, (s, e) => SaveToFolder(lv.SelectedItems.Cast<ListViewItem>().Select(i => (CloudFlow)i.Tag).ToList()));
+            miSave = new ToolStripMenuItem("Save to folder", null, (s, e) => SaveToFolder(SelectedFlows));
             miOpenFolder = new ToolStripMenuItem("Open the folder", null, (s, e) => OpenFolder(SelectedFlow?.LocalPath));
             miLink = new ToolStripMenuItem("Link to an existing file...", null, (s, e) => LinkToExistingFile(SelectedFlow));
             miUnlink = new ToolStripMenuItem("Unlink", null, (s, e) => Unlink(SelectedFlow));
@@ -181,9 +189,9 @@ namespace FlowsAsCode
             };
         }
 
-        private CloudFlow SelectedFlow => lv.SelectedItems.Count == 1 ? (CloudFlow)lv.SelectedItems[0].Tag : null;
+        private CloudFlow SelectedFlow => lv.SelectedIndices.Count == 1 ? (CloudFlow)lv.Items[lv.SelectedIndices[0]].Tag : null;
 
-        private List<CloudFlow> SelectedFlows => lv.SelectedItems.Cast<ListViewItem>().Select(i => (CloudFlow)i.Tag).ToList();
+        private List<CloudFlow> SelectedFlows => lv.SelectedIndices.Cast<int>().Select(i => (CloudFlow)lv.Items[i].Tag).ToList();
 
         /// <summary>
         /// Flows shown in the list, for the tests
@@ -203,6 +211,7 @@ namespace FlowsAsCode
         {
             base.UpdateConnection(newService, detail, actionName, parameter);
 
+            checkedFlows.Clear();
             flows = new List<CloudFlow>();
             loadedSolution = null;
             loadedAll = false;
@@ -472,47 +481,108 @@ namespace FlowsAsCode
             return true;
         }
 
-        private void FillList()
+        private readonly HashSet<Guid> checkedFlows = new HashSet<Guid>();
+        private readonly Dictionary<Guid, ListViewItem> flowRows = new Dictionary<Guid, ListViewItem>();
+        private List<CloudFlow> orderedFlows;
+        private bool renderingFlows;
+        private int hiddenChecks;
+
+        private void UpdateCheckCount()
         {
-            var ticked = new HashSet<Guid>(lv.CheckedItems.Cast<ListViewItem>().Select(i => ((CloudFlow)i.Tag).Id));
-            var selected = SelectedFlow?.Id;
+            if (reviewSubline == null) return;
+            reviewSubline.Text = checkedFlows.Count == 0 ? reviewSummary
+                : $"{reviewSummary} · {checkedFlows.Count} checked ({hiddenChecks} hidden)";
+        }
+
+        private void FillList() => RenderFlows(true);
+
+        private ListViewItem FlowItem(CloudFlow flow)
+        {
+            var item = new ListViewItem(flow.Name ?? flow.Id.ToString()) { Tag = flow, UseItemStyleForSubItems = true };
+            item.SubItems.Add(flow.IsOn ? "On" : "Off");
+            item.SubItems.Add(flow.IsManaged ? "Managed" : string.Empty);
+            item.SubItems.Add(flow.StateText);
+            item.SubItems.Add(links != null && flow.LocalPath != null ? GetRelativePath(flow.LocalPath) : string.Empty);
+            item.ToolTipText = flow.LocalCheck != null && !flow.LocalCheck.IsValid ? flow.LocalCheck.ToString() : flow.LocalPath;
+
+            switch (flow.State)
+            {
+                case LocalState.Changed:
+                    item.ForeColor = Theme.RowReady;
+                    break;
+
+                case LocalState.Invalid:
+                    item.ForeColor = Theme.RowConflict;
+                    break;
+
+                case LocalState.NotOnDisk:
+                    item.ForeColor = Look.Muted;
+                    break;
+            }
+            item.Checked = checkedFlows.Contains(flow.Id);
+            return item;
+        }
+
+        private void RenderFlows(bool dataChanged)
+        {
+            if (dataChanged)
+            {
+                checkedFlows.IntersectWith(flows.Select(f => f.Id));
+                orderedFlows = null;
+                flowRows.Clear();
+            }
+
+            if (orderedFlows == null) orderedFlows = Sort(flows).ToList();
+            var selected = new HashSet<Guid>(SelectedFlows.Select(f => f.Id));
+            var top = lv.IsHandleCreated ? (lv.TopItem?.Tag as CloudFlow)?.Id : null;
+            hiddenChecks = checkedFlows.Count;
 
             var search = txtSearch.Text.Trim();
+            renderingFlows = true;
             lv.BeginUpdate();
-            lv.Items.Clear();
-            foreach (var flow in Sort(flows)
-                         .Where(MatchesFlowBucket)
-                         .Where(f => search.Length == 0 || (f.Name ?? string.Empty).IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0))
+            try
             {
-                var item = new ListViewItem(flow.Name ?? flow.Id.ToString()) { Tag = flow, Checked = ticked.Contains(flow.Id), UseItemStyleForSubItems = true };
-                item.SubItems.Add(flow.IsOn ? "On" : "Off");
-                item.SubItems.Add(flow.IsManaged ? "Managed" : string.Empty);
-                item.SubItems.Add(flow.StateText);
-                item.SubItems.Add(links != null && flow.LocalPath != null ? GetRelativePath(flow.LocalPath) : string.Empty);
-                item.ToolTipText = flow.LocalCheck != null && !flow.LocalCheck.IsValid ? flow.LocalCheck.ToString() : flow.LocalPath;
-
-                switch (flow.State)
+                var visible = orderedFlows.Where(MatchesFlowBucket)
+                    .Where(f => search.Length == 0 || (f.Name ?? string.Empty).IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0)
+                    .ToList();
+                if (flows.Count >= XrmTools.UI.ModelListView.Threshold)
                 {
-                    case LocalState.Changed:
-                        item.ForeColor = Theme.RowReady;
-                        break;
-
-                    case LocalState.Invalid:
-                        item.ForeColor = Theme.RowConflict;
-                        break;
-
-                    case LocalState.NotOnDisk:
-                        item.ForeColor = Look.Muted;
-                        break;
+                    flowRows.Clear();
+                    lv.SetRows(visible.Count, i => FlowItem(visible[i]), i => visible[i].Name);
+                    for (var i = 0; i < visible.Count; i++)
+                    {
+                        var id = visible[i].Id;
+                        if (checkedFlows.Contains(id)) hiddenChecks--;
+                        if (selected.Contains(id)) lv.SelectedIndices.Add(i);
+                        if (id == top) lv.TopItem = lv.Items[i];
+                    }
                 }
-
-                lv.Items.Add(item);
-                if (flow.Id == selected) item.Selected = true;
+                else
+                {
+                    lv.UseNativeRows();
+                    lv.Items.Clear();
+                    foreach (var flow in visible)
+                    {
+                        if (!flowRows.TryGetValue(flow.Id, out var item))
+                            flowRows[flow.Id] = item = FlowItem(flow);
+                        item.Checked = checkedFlows.Contains(flow.Id);
+                        if (item.Checked) hiddenChecks--;
+                        lv.Items.Add(item);
+                        item.Selected = selected.Contains(flow.Id);
+                    }
+                }
             }
-            lv.EndUpdate();
+            finally
+            {
+                lv.EndUpdate();
+                renderingFlows = false;
+            }
+            if (top.HasValue && flowRows.TryGetValue(top.Value, out var first) && first.ListView == lv)
+                lv.TopItem = first;
+            UpdateCheckCount();
             lv.ShowItemToolTips = true;
 
-            watcher.SetFiles(flows.Where(f => f.LocalPath != null).Select(f => f.LocalPath));
+            if (dataChanged) watcher.SetFiles(flows.Where(f => f.LocalPath != null).Select(f => f.LocalPath));
             UpdateButtons();
             if (step == StepReview) RefreshReviewPage();
             UpdateGuidance();
@@ -522,7 +592,8 @@ namespace FlowsAsCode
         private void RecolorList()
         {
             if (lv == null) return;
-            foreach (ListViewItem item in lv.Items)
+            if (lv.VirtualMode) lv.ResetCache();
+            foreach (var item in flowRows.Values)
             {
                 if (!(item.Tag is CloudFlow flow)) continue;
                 switch (flow.State)
@@ -556,7 +627,8 @@ namespace FlowsAsCode
                 lv.Columns[i].Text = i == sortColumn ? $"{ColumnNames[i]} {(sortDescending ? "▼" : "▲")}" : ColumnNames[i];
             }
 
-            FillList();
+            orderedFlows = null;
+            RenderFlows(false);
         }
 
         /// <summary>
@@ -585,7 +657,7 @@ namespace FlowsAsCode
         /// <summary>
         /// Names of the flows in the order shown, for the tests
         /// </summary>
-        public List<string> ShownNames => lv.Items.Cast<ListViewItem>().Select(i => i.Text).ToList();
+        public List<string> ShownNames => Enumerable.Range(0, lv.Items.Count).Select(i => lv.Items[i].Text).ToList();
 
         private void ForgetEnvironmentAnswers()
         {
@@ -606,7 +678,7 @@ namespace FlowsAsCode
 
         private List<CloudFlow> GetTicked()
         {
-            return lv.CheckedItems.Cast<ListViewItem>().Select(i => (CloudFlow)i.Tag).ToList();
+            return flows.Where(f => checkedFlows.Contains(f.Id)).ToList();
         }
 
         private List<CloudFlow> GetTickedOrAll()
