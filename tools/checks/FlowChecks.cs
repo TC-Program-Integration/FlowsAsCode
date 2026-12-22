@@ -31,7 +31,8 @@ internal sealed class FakeFlowService : IOrganizationService
         }
         if (qe.EntityName == "workflow")
         {
-            return new EntityCollection(Workflows.ToList());
+            var byId = qe.Criteria.Conditions.FirstOrDefault(c => c.AttributeName == "workflowid" && c.Operator == ConditionOperator.Equal);
+            return new EntityCollection(byId == null ? Workflows.ToList() : Workflows.Where(w => w.Id.Equals(byId.Values[0])).ToList());
         }
         return new EntityCollection();
     }
@@ -43,7 +44,16 @@ internal sealed class FakeFlowService : IOrganizationService
         foreach (var kvp in entity.Attributes) target[kvp.Key] = kvp.Value;
     }
 
-    public OrganizationResponse Execute(OrganizationRequest request) => new OrganizationResponse();
+    public OrganizationResponse Execute(OrganizationRequest request)
+    {
+        if (request is Microsoft.Xrm.Sdk.Messages.CreateRequest create && create.Target.LogicalName == "workflow")
+        {
+            create.Target["statecode"] = new OptionSetValue(0);
+            create.Target["ismanaged"] = false;
+            Workflows.Add(create.Target);
+        }
+        return new OrganizationResponse();
+    }
     public Guid Create(Entity entity) => throw new NotSupportedException();
     public void Delete(string entityName, Guid id) => throw new NotSupportedException();
     public void Associate(string entityName, Guid entityId, Relationship relationship, EntityReferenceCollection relatedEntities) { }
@@ -343,6 +353,51 @@ internal static class FlowChecks
             var pushJson = JObject.Parse(((StringWriter)pushUi.Output).ToString());
             Check(pushCode == 0 && (pushJson["Updated"]?.Value<int>() ?? 0) == 1 && !File.Exists(marker),
                 "CLI push --build=false skips buildCommand and updates flow in Dataverse");
+
+            // 7. create --flow creates only the named new flow, off, and leaves the other new link alone
+            var newId = Guid.NewGuid();
+            var otherNewId = Guid.NewGuid();
+            var newFile = Path.Combine(folder, "new-one.json");
+            var otherNewFile = Path.Combine(folder, "other-new.json");
+            File.WriteAllText(newFile, SampleFlow());
+            File.WriteAllText(otherNewFile, SampleFlow());
+            var newLinks = FlowLinks.Load(folder);
+            newLinks.SetPath(newId, "New One", newFile);
+            newLinks.SetPath(otherNewId, "Other New", otherNewFile);
+            newLinks.Save();
+            var createUi = new TestFlowCliInteraction { NonInteractive = true, AutoConfirm = true, OutputFormat = CliOutputFormat.Json };
+            var createCode = FlowsAsCodeCliWorkflow.ExecuteAsync(new CliExecutionContext
+            {
+                Command = "create",
+                Service = fake,
+                ConnectionDetail = detail,
+                JsonOutput = true,
+                NonInteractive = true,
+                AutoConfirm = true,
+                OutputFormat = CliOutputFormat.Json,
+                Options = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["f"] = folder, ["s"] = "flows_sol", ["flow"] = "new one" },
+                Interaction = createUi
+            }, CancellationToken.None).GetAwaiter().GetResult();
+            var createJson = JObject.Parse(((StringWriter)createUi.Output).ToString());
+            Check(createCode == 0 && (createJson["Created"]?.Value<int>() ?? 0) == 1
+                  && fake.Workflows.Any(w => w.Id == newId) && fake.Workflows.All(w => w.Id != otherNewId),
+                "CLI create --flow creates only the named new flow");
+
+            // 8. create refuses "all": a flow is created inside one solution
+            var allUi = new TestFlowCliInteraction { NonInteractive = true, AutoConfirm = true, OutputFormat = CliOutputFormat.Json };
+            var allCode = FlowsAsCodeCliWorkflow.ExecuteAsync(new CliExecutionContext
+            {
+                Command = "create",
+                Service = fake,
+                ConnectionDetail = detail,
+                JsonOutput = true,
+                NonInteractive = true,
+                AutoConfirm = true,
+                OutputFormat = CliOutputFormat.Json,
+                Options = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["f"] = folder, ["s"] = "all" },
+                Interaction = allUi
+            }, CancellationToken.None).GetAwaiter().GetResult();
+            Check(allCode == 2 && fake.Workflows.All(w => w.Id != otherNewId), "CLI create refuses --solution all");
         }
         finally
         {

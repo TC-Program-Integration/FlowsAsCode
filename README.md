@@ -54,6 +54,12 @@ A cloud flow can belong to several unmanaged solutions. Belonging only says whic
 
 ## What's new
 
+### 1.11.0
+
+- **CLI `create`**: creates, off, the flows of `flows.links.json` that the solution doesn't have yet, with their missing environment variables and connection references first (the `Create new flows...` window, headless).
+- **`--flow`** on `create`, `turn-on` and `turn-off`: only the flows named (separated by semicolons), picked without a prompt.
+- **Connection binding**: a new connection reference tries each connection other references of its connector use, skipping those the caller can't use (403), and is created unbound when none fits, instead of failing.
+
 ### 1.10.3
 - **NuGet.org & Tool Library packaging**: embedded 80×80 plugin icon (`assets/icon.png`), added Tool Library `.nuspec` metadata (`owners`, `iconUrl`, `summary`, `releaseNotes`, `copyright`), and enabled automated NuGet.org Trusted Publishing.
 
@@ -103,7 +109,8 @@ Run `xtb run flows-as-code` using the `TC-Program-Integration/XrmToolBox` fork C
 - `diff` (alias `compare`, `--folder`/`-f`, `--solution`/`-s`): show line diffs between local files and Dataverse.
 - `pull` (alias `save`, `--folder`/`-f`, `--solution`/`-s`, `--overwrite`): save Dataverse flows as formatted JSON and update `flows.links.json`.
 - `push` (alias `apply`, `--folder`/`-f`, `--solution`/`-s`, `--build`, `--allow-repo-build`, `--env-type dev|prod`): validate, optionally build, confirm, and push modified flows to dev/test.
-- `turn-on` (alias `enable`, `--folder`/`-f`, `--solution`/`-s`, `--env-type dev|prod`) and `turn-off` (alias `disable`, `--folder`/`-f`, `--solution`/`-s`, `--env-type dev|prod`): bulk toggle cloud flows after checking connection references.
+- `create` (alias `new`, `--folder`/`-f`, `--solution`/`-s`, `--env-type dev|prod`, `--flow "A;B"`): create, off, the linked flows the solution lacks (environment variables and connection references first).
+- `turn-on` (alias `enable`, `--folder`/`-f`, `--solution`/`-s`, `--env-type dev|prod`, `--flow "A;B"`) and `turn-off` (alias `disable`, same options): bulk toggle cloud flows after checking connection references.
 
 Supports `--json` output and `--non-interactive` fail-closed safety guards (blocks production or unclassified environments without `--env-type`, blocks untrusted repo `buildCommand` without `--allow-repo-build`, and refuses to overwrite modified files on `pull` without `--overwrite`). Exit codes: `0` success, `1` error, `2` invalid command or option, `4` not connected, `5` blocked/refused action, `130` cancelled.
 

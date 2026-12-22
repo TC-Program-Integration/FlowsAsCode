@@ -15,7 +15,7 @@ namespace FlowsAsCode
     /// Shares Flows as Code validation, diffing, pull/push, state toggling, and build workflows with the XrmToolBox CLI.
     /// </summary>
     [PartNotDiscoverable]
-    internal static class FlowsAsCodeCliWorkflow
+    internal static partial class FlowsAsCodeCliWorkflow
     {
         public static IReadOnlyList<CliCommandDescriptor> GetCommands()
         {
@@ -84,6 +84,7 @@ namespace FlowsAsCode
                     },
                     Examples = new[] { "xtb run flows-as-code -c MyDevOrg -- push --folder C:\\repo\\flows --solution MySol" }
                 },
+                CreateCommand(),
                 new CliCommandDescriptor
                 {
                     Name = "turn-on",
@@ -93,7 +94,8 @@ namespace FlowsAsCode
                     {
                         new CliOptionDescriptor { Name = "folder", ShortName = "f", Description = "Flows folder", ValueName = "dir", DefaultValue = "." },
                         new CliOptionDescriptor { Name = "solution", ShortName = "s", Description = "Solution unique name, name, or 'all'", ValueName = "solution" },
-                        new CliOptionDescriptor { Name = "env-type", Description = "Classify environment when running non-interactively (dev|prod)", ValueName = "dev|prod" }
+                        new CliOptionDescriptor { Name = "env-type", Description = "Classify environment when running non-interactively (dev|prod)", ValueName = "dev|prod" },
+                        FlowOption()
                     },
                     Examples = new[] { "xtb run flows-as-code -c MyDevOrg -- turn-on --solution MySol" }
                 },
@@ -106,7 +108,8 @@ namespace FlowsAsCode
                     {
                         new CliOptionDescriptor { Name = "folder", ShortName = "f", Description = "Flows folder", ValueName = "dir", DefaultValue = "." },
                         new CliOptionDescriptor { Name = "solution", ShortName = "s", Description = "Solution unique name, name, or 'all'", ValueName = "solution" },
-                        new CliOptionDescriptor { Name = "env-type", Description = "Classify environment when running non-interactively (dev|prod)", ValueName = "dev|prod" }
+                        new CliOptionDescriptor { Name = "env-type", Description = "Classify environment when running non-interactively (dev|prod)", ValueName = "dev|prod" },
+                        FlowOption()
                     },
                     Examples = new[] { "xtb run flows-as-code -c MyDevOrg -- turn-off --solution MySol" }
                 }
@@ -161,6 +164,14 @@ namespace FlowsAsCode
                         return 4;
                     }
                     return RunPush(folder, settings, context, ui, ct);
+                case "create":
+                case "new":
+                    if (!await context.EnsureConnectedAsync("Connect to Dataverse to create flows.", ct))
+                    {
+                        EmitConnectionError(context, ui, "Connect to Dataverse to create flows.");
+                        return 4;
+                    }
+                    return RunCreate(folder, settings, context, ui, ct);
                 case "turn-on":
                 case "enable":
                     if (!await context.EnsureConnectedAsync("Connect to Dataverse to turn flows on.", ct))
@@ -178,8 +189,8 @@ namespace FlowsAsCode
                     }
                     return RunSetState(folder, settings, context, ui, turnOn: false, ct: ct);
                 default:
-                    if (context.IsJsonOutput) ui.WriteObject(new { Success = false, Error = $"Unknown command '{cmd}'. Supported: validate, list, diff, pull, push, turn-on, turn-off." });
-                    else ui.WriteNotice(CliNoticeSeverity.Error, $"Unknown command '{cmd}'. Supported: validate, list, diff, pull, push, turn-on, turn-off.");
+                    if (context.IsJsonOutput) ui.WriteObject(new { Success = false, Error = $"Unknown command '{cmd}'. Supported: validate, list, diff, pull, push, create, turn-on, turn-off." });
+                    else ui.WriteNotice(CliNoticeSeverity.Error, $"Unknown command '{cmd}'. Supported: validate, list, diff, pull, push, create, turn-on, turn-off.");
                     return 2;
             }
         }
@@ -207,6 +218,7 @@ namespace FlowsAsCode
                         new CliChoice<string> { Label = "View JSON diffs vs Dataverse", Description = connLabel, Value = "diff" },
                         new CliChoice<string> { Label = "Pull flows from Dataverse to folder", Description = "Writes JSON + flows.links.json", Value = "pull" },
                         new CliChoice<string> { Label = "Push changed flows to Dataverse", Description = "Dev/test only", Value = "push" },
+                        new CliChoice<string> { Label = "Create new flows from flows.links.json", Description = "Dev/test only, created off", Value = "create" },
                         new CliChoice<string> { Label = "Turn flows on", Description = connLabel, Value = "turn-on" },
                         new CliChoice<string> { Label = "Turn flows off", Description = connLabel, Value = "turn-off" },
                         new CliChoice<string> { Label = "Change flows folder", Description = folder, Value = "folder" },
@@ -251,6 +263,9 @@ namespace FlowsAsCode
                         break;
                     case "push":
                         RunPush(folder, settings, context, ui, ct);
+                        break;
+                    case "create":
+                        RunCreate(folder, settings, context, ui, ct);
                         break;
                     case "turn-on":
                         RunSetState(folder, settings, context, ui, turnOn: true, ct: ct);
@@ -800,7 +815,8 @@ namespace FlowsAsCode
             var loaded = LoadFlows(folder, settings, context, ui, emitList: false, ct: ct);
             if (loaded == null) return ct.IsCancellationRequested ? 130 : 1;
 
-            var candidates = loaded.Item3.Where(f => f.IsOn != turnOn).ToList();
+            var named = FlowNames(context);
+            var candidates = loaded.Item3.Where(f => f.IsOn != turnOn && (named == null || named.Contains(f.Name))).ToList();
             if (candidates.Count == 0)
             {
                 var msg = turnOn ? "All matching flows are already on." : "All matching flows are already off.";
@@ -816,7 +832,8 @@ namespace FlowsAsCode
                 {
                     Label = f.Name,
                     Description = f.IsOn ? "Currently On" : "Currently Off",
-                    Value = f
+                    Value = f,
+                    IsSelected = named != null
                 }).ToList());
 
             if (selection.IsCancelled || selection.Values.Count == 0)

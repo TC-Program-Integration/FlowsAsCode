@@ -308,8 +308,7 @@ namespace FlowsAsCode.AppCode
                     {
                         if (!missingReferences.Remove(reference.LogicalName)) continue;
 
-                        var availableConnectionId = ResolveAvailableConnectionId(reference, existingConnections);
-                        lines.Add(CreateReference(reference, solutionUniqueName, report, availableConnectionId));
+                        lines.Add(CreateReference(reference, solutionUniqueName, report, CandidateConnectionIds(reference, existingConnections)));
                     }
                 }
             }
@@ -351,13 +350,45 @@ namespace FlowsAsCode.AppCode
         }
 
         /// <summary>
-        /// Creates one connection reference, binding it when a configured or reusable connection id is available.
-        /// Returns its message line
+        /// Creates one connection reference, bound to the first of the candidate connections the caller may use: a
+        /// connection someone else owns is refused (403), so the next one is tried, and the reference is created unbound
+        /// when none can be used. Returns its message line
         /// </summary>
-        private string CreateReference(ReferenceSpec reference, string solutionUniqueName, Action<string> report, string availableConnectionId)
+        private string CreateReference(ReferenceSpec reference, string solutionUniqueName, Action<string> report, List<string> connectionIds)
         {
             report?.Invoke($"Creating connection reference {reference.LogicalName}...");
-            var connectorId = ConnectionReferenceService.ConnectorPrefix + reference.ApiName;
+            var refused = new List<string>();
+            foreach (var connectionId in connectionIds)
+            {
+                try
+                {
+                    CreateInSolution(ReferenceEntity(reference, connectionId), solutionUniqueName);
+                    return $"Created connection reference {reference.LogicalName} (bound to connection {connectionId}).";
+                }
+                catch (Exception error)
+                {
+                    refused.Add($"{connectionId}: {FirstLine(error.Message)}");
+                }
+            }
+
+            try
+            {
+                CreateInSolution(ReferenceEntity(reference, null), solutionUniqueName);
+            }
+            catch (Exception error)
+            {
+                return $"{reference.LogicalName} couldn't be created: {error.Message}";
+            }
+
+            var why = refused.Count == 0 ? string.Empty : $" (no usable connection: {string.Join("; ", refused)})";
+            return $"Created connection reference {reference.LogicalName}: pick its connection in the solution before turning the flow on{why}.";
+        }
+
+        /// <summary>
+        /// The connection reference record: the configured display name, the connector, and the connection when one is given
+        /// </summary>
+        private Entity ReferenceEntity(ReferenceSpec reference, string connectionId)
+        {
             var displayName = ConnectionConfig != null
                 && ConnectionConfig.ConnectionReferences.TryGetValue(reference.LogicalName, out var configured)
                 && !string.IsNullOrWhiteSpace(configured?.DisplayName)
@@ -367,51 +398,49 @@ namespace FlowsAsCode.AppCode
             var entity = new Entity("connectionreference");
             entity["connectionreferencelogicalname"] = reference.LogicalName;
             entity["connectionreferencedisplayname"] = displayName;
-            entity["connectorid"] = connectorId;
-            if (!string.IsNullOrWhiteSpace(availableConnectionId))
-            {
-                entity["connectionid"] = availableConnectionId.Trim();
-            }
-
-            try
-            {
-                CreateInSolution(entity, solutionUniqueName);
-            }
-            catch (Exception error)
-            {
-                return $"{reference.LogicalName} couldn't be created: {error.Message}";
-            }
-
-            return string.IsNullOrWhiteSpace(availableConnectionId)
-                ? $"Created connection reference {reference.LogicalName}: pick its connection in the solution before turning the flow on."
-                : $"Created connection reference {reference.LogicalName} (bound to connection {availableConnectionId.Trim()}).";
+            entity["connectorid"] = ConnectionReferenceService.ConnectorPrefix + reference.ApiName;
+            if (!string.IsNullOrWhiteSpace(connectionId)) entity["connectionid"] = connectionId.Trim();
+            return entity;
         }
 
-        private string ResolveAvailableConnectionId(ReferenceSpec reference, Dictionary<string, List<string>> existingConnections)
+        /// <summary>
+        /// The connections a new reference may be bound to, in order: the configured one, then those other references of
+        /// the same connector use (exact connector id first, then the same API name), without repeats
+        /// </summary>
+        private List<string> CandidateConnectionIds(ReferenceSpec reference, Dictionary<string, List<string>> existingConnections)
         {
-            var connectorId = ConnectionReferenceService.ConnectorPrefix + reference.ApiName;
-            var fromConfig = ConnectionConfig?.ResolveConnectionId(reference.LogicalName, connectorId);
-            if (!string.IsNullOrWhiteSpace(fromConfig)) return fromConfig;
-
-            if (existingConnections == null) return null;
-
-            if (existingConnections.TryGetValue(connectorId, out var exactIds) && exactIds.Count > 0)
+            var ids = new List<string>();
+            void Add(string id)
             {
-                return exactIds[0];
+                if (!string.IsNullOrWhiteSpace(id) && !ids.Contains(id.Trim(), StringComparer.OrdinalIgnoreCase)) ids.Add(id.Trim());
             }
 
+            var connectorId = ConnectionReferenceService.ConnectorPrefix + reference.ApiName;
+            Add(ConnectionConfig?.ResolveConnectionId(reference.LogicalName, connectorId));
+            if (existingConnections == null) return ids;
+
+            if (existingConnections.TryGetValue(connectorId, out var exactIds)) exactIds.ForEach(Add);
             foreach (var kvp in existingConnections)
             {
-                if (kvp.Value.Count > 0
-                    && string.Equals(ConnectionReferenceService.ExtractApiName(kvp.Key), reference.ApiName, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(ConnectionReferenceService.ExtractApiName(kvp.Key), reference.ApiName, StringComparison.OrdinalIgnoreCase))
                 {
-                    return kvp.Value[0];
+                    kvp.Value.ForEach(Add);
                 }
             }
 
-            return null;
+            return ids;
         }
 
+        /// <summary>
+        /// The first line of an error message, without the request address that follows it
+        /// </summary>
+        private static string FirstLine(string message)
+        {
+            if (string.IsNullOrEmpty(message)) return string.Empty;
+            var cut = message.IndexOf(" and request url", StringComparison.Ordinal);
+            var text = cut > 0 ? message.Substring(0, cut) : message;
+            return text.Length > 200 ? text.Substring(0, 200) + "..." : text;
+        }
         /// <summary>
         /// Creates a record of any table as a component of the solution. Throws when Dataverse refuses it
         /// </summary>
